@@ -1,5 +1,6 @@
 using UnityEngine;
 using System.Collections;
+using UnityEngine.AI;
 
 public class BossEnemy : MonoBehaviour
 {
@@ -71,31 +72,59 @@ public class BossEnemy : MonoBehaviour
     {
         rb = GetComponent<Rigidbody2D>();
         sr = GetComponent<SpriteRenderer>();
+        animator = GetComponent<Animator>();
+
         originPosition = transform.position;
+        currentHealth = maxHealth;
+        activeReturnSpeed = returnSpeed;
     }
 
     void FixedUpdate()
     {
+        if (currentState == State.Death) return;
+
+        if (basicAttackTimer > 0f) basicAttackTimer -= Time.fixedDeltaTime;
+        if (heavyAttackTimer > 0f) heavyAttackTimer -= Time.fixedDeltaTime;
+
         CheckForPlayer();
 
         switch (currentState)
         {
+            case State.Idle: TickIdle(); break;
             case State.Patrol: TickPatrol(); break;
             case State.Wait: TickWait(); break;
             case State.Chase: TickChase(); break;
             case State.Return: TickReturn(); break;
+            case State.Panic: TickPanic(); break;
         }
+
+        UpdateAnimations();
     }
 
     void CheckForPlayer()
     {
-        if (currentState == State.Chase) return;
+        if 
+        (
+            currentState == State.Chase || currentState == State.Idle || currentState == State.Attack ||
+            currentState == State.HeavyAttack || currentState == State.Panic || currentState == State.Death
+        ) return;
         
         Collider2D hit = Physics2D.OverlapCircle(transform.position, detectionRadius, playerLayer);
         if (hit != null)
         {
             playerTarget = hit.transform;
             currentState = State.Chase;
+        }
+    }
+
+    void TickIdle()
+    {
+        rb.linearVelocity = Vector2.zero;
+
+        Collider2D hit = Physics2D.OverlapCircle(transform.position, roomDetectionRadius, playerLayer);
+        if (hit != null)
+        {
+            currentState = State.Patrol;
         }
     }
 
@@ -125,16 +154,34 @@ public class BossEnemy : MonoBehaviour
 
     void TickChase()
     {
-        if (playerTarget == null) currentState = State.Return;
+        if (playerTarget == null)
+        {
+            activeReturnSpeed = returnSpeed;
+            currentState = State.Return;
+            return;
+        }
 
         float dist = Vector2.Distance(transform.position, playerTarget.position);
         if (dist > loseRadius)
         {
             playerTarget = null;
+            activeReturnSpeed = returnSpeed;
             currentState = State.Return;
             return;
         }
-        
+
+        if (heavyAttackTimer <= 0)
+        {
+            StartCoroutine(PerformHeavyAttack());
+            return;
+        }
+
+        if (dist <= basicAttackRange && basicAttackTimer <= 0)
+        {
+            StartCoroutine(PerformBasicAttack());
+            return;
+        }
+
         if (dist <= stopChaseDistance)
         {
             rb.linearVelocity = Vector2.zero;
@@ -150,11 +197,146 @@ public class BossEnemy : MonoBehaviour
         if (dist < 0.1f)
         {
             rb.linearVelocity = Vector2.zero;
+            waitTimer = waitTime;
             currentState = State.Wait;
             return;
         }
 
-        MoveTowards(originPosition, returnSpeed);
+        MoveTowards(originPosition, activeReturnSpeed);
+    }
+
+    void TickPanic()
+    {
+        if (waypoints == null || waypoints.Length == 0) return;
+
+        MoveTowards(waypoints[currentIndex].position, chaseSpeed);
+
+        float dist = Vector2.Distance(transform.position, waypoints[currentIndex].position);
+        if (dist < arrivalRadius)
+        {
+            currentIndex = Random.Range(0, waypoints.Length);
+        }
+
+        panicTimer -= Time.fixedDeltaTime;
+        if (panicTimer <= 0f)
+        {
+            moveSpeed += 1f;
+            chaseSpeed += 1f;
+            returnSpeed += 1f;
+            waitTime -= 0.5f;
+            activeReturnSpeed = returnSpeed;
+            currentState = State.Return;
+        }
+    }
+
+    IEnumerator PerformBasicAttack()
+    {
+        currentState = State.Attack;
+
+        rb.linearVelocity = Vector2.zero;
+        basicAttackTimer = basicAttackCooldown;
+
+        animator.SetTrigger("Attack");
+
+        yield return new WaitForSeconds(0.4f);
+
+        if (playerTarget != null && Vector2.Distance(transform.position, playerTarget.position) <= basicAttackRange + 0.5f)
+        {
+            var dmg = playerTarget.GetComponent<HealthSystem>();
+            if (dmg != null) dmg.TakeDamage(basicAttackDamage);
+        }
+
+        yield return new WaitForSeconds(0.5f);
+
+        if (currentState != State.Death && currentState != State.Panic) currentState = State.Chase;
+    }
+
+    IEnumerator PerformHeavyAttack()
+    {
+        currentState = State.HeavyAttack;
+
+        rb.linearVelocity = Vector2.zero;
+        heavyAttackTimer = heavyAttackCooldown;
+
+        animator.SetTrigger("HeavyAttack");
+
+        Vector2 targetPos = playerTarget != null ? (Vector2)playerTarget.position : (Vector2)transform.position;
+
+        yield return new WaitForSeconds(heavyAttackAirTime);
+
+        transform.position = targetPos;
+
+        animator.SetTrigger("HeavyLand");
+
+        yield return new WaitForSeconds(0.2f);
+
+        Collider2D hit = Physics2D.OverlapCircle(transform.position, heavyAttackHitRadius, playerLayer);
+        if (hit != null)
+        {
+            var dmg = playerTarget.GetComponent<HealthSystem>();
+            if (dmg != null) dmg.TakeDamage(heavyAttackDamage);
+        }
+
+        yield return new WaitForSeconds(0.6f);
+
+        if (currentState != State.Death && currentState != State.Panic) currentState = State.Chase;
+    }
+
+    public void TakeDamage(int amount)
+    {
+        if (currentState == State.Death) return;
+
+        currentHealth -= amount;
+
+        if (currentHealth <= 0)
+        {
+            Die();
+            return;
+        }
+
+        if (currentHealth <= 50 && !hasPanicked)
+        {
+            hasPanicked = true;
+            StopAllCoroutines();
+            panicTimer = panicDuration;
+            currentState = State.Panic;
+
+            return;
+        }
+
+        if (currentState == State.Chase)
+        {
+            activeReturnSpeed = hurtReturnSpeed;
+            currentState = State.Return;
+        }
+    }
+
+    void Die()
+    {
+        StopAllCoroutines();
+
+        currentState = State.Death;
+        rb.linearVelocity = Vector2.zero;
+
+        animator.SetTrigger("Death");
+        
+        Collider2D col = GetComponent<Collider2D>();
+        if (col != null) col.enabled = false;
+
+        // Aquí se puede llamar el método de abrir la puerta
+    }
+
+    void UpdateAnimations()
+    {
+        bool isMoving = rb.linearVelocity.sqrMagnitude > 0.01f;
+        animator.SetBool("IsMoving", isMoving);
+
+        if (isMoving)
+        {
+            Vector2 dir = rb.linearVelocity.normalized;
+            animator.SetFloat("MoveX", dir.x);
+            animator.SetFloat("MoveY", dir.y);
+        }
     }
     
     void MoveTowards(Vector2 target, float speed)
@@ -168,10 +350,15 @@ public class BossEnemy : MonoBehaviour
 
     void OnCollisionStay2D(Collision2D other)
     {
+        if (currentState == State.Death) return; 
         if (!other.gameObject.CompareTag("Player")) return;
 
         var dmg = other.gameObject.GetComponent<HealthSystem>();
-        if (dmg != null) dmg.TakeDamage(damageAmount);
+        if (dmg != null)
+        {
+            int dmgToDeal = (currentState == State.Panic) ? panicTouchDamage : damageAmount;
+            dmg.TakeDamage(dmgToDeal);
+        }
     }
 
     bool IsWallNear()
@@ -191,5 +378,11 @@ public class BossEnemy : MonoBehaviour
 
         Gizmos.color = Color.blue;
         Gizmos.DrawWireSphere(transform.position, loseRadius);
+
+        Gizmos.color = Color.yellow; 
+        Gizmos.DrawWireSphere(transform.position, roomDetectionRadius);
+
+        Gizmos.color = Color.magenta; 
+        Gizmos.DrawWireSphere(transform.position, basicAttackRange);
     }
 }
