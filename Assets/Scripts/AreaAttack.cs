@@ -17,17 +17,20 @@ public class AreaAttack : MonoBehaviour
     private CircleCollider2D hitCollider;
     private HashSet<HealthSystem> alreadyHit = new HashSet<HealthSystem>();
     private SpriteRenderer visualRenderer;
+    private Animator animator;
     private float nextAttackTime = 0f;
 
     void Awake()
     {
         visualRenderer = GetComponent<SpriteRenderer>();
+        animator = GetComponent<Animator>();
         hitCollider = GetComponent<CircleCollider2D>();
         hitCollider.enabled = false;
 
         if (visualRenderer != null)
         {
             visualRenderer.enabled = false;
+            animator.enabled = false;
         }
     }
 
@@ -56,11 +59,17 @@ public class AreaAttack : MonoBehaviour
 
         hitCollider.enabled = true;
         if (visualRenderer != null) visualRenderer.enabled = true;
+        if (animator != null)
+        {
+            animator.enabled = true;
+            animator.Play("PlayerAttackFX", 0, 0f); 
+        } 
 
         yield return new WaitForSeconds(activeTime);
 
         hitCollider.enabled = false;
         if (visualRenderer != null) visualRenderer.enabled = false;
+        if (animator != null) animator.enabled = false;
     }
 
     void OnTriggerEnter2D(Collider2D other)
