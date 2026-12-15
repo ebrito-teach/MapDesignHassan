@@ -238284,6 +238284,10 @@ PrefabInstance:
       propertyPath: m_LocalPosition.y
       value: 2.2514
       objectReference: {fileID: 0}
+    - target: {fileID: 6062876723679652139, guid: d5603cd18e853d9479c707e8afc993c4, type: 3}
+      propertyPath: bossConfiner
+      value: 
+      objectReference: {fileID: 6211548789507185314}
     - target: {fileID: 6938018881595995159, guid: d5603cd18e853d9479c707e8afc993c4, type: 3}
       propertyPath: m_LocalPosition.x
       value: 72.32

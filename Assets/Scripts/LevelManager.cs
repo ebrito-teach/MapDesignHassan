@@ -10,7 +10,12 @@ public class LevelManager : MonoBehaviour
     [Header("Configuracion")]
     public LevelConfig startingLevel;
     public CinemachineCamera cinemachineCamera;
+    public float defaultCameraSize = 6f; // Tamaño normal de camara para el laberinto
+    public float bossCameraSize = 9f; // Tamaño mas amplio para enfocar mejor la arena del jefe
+    public float zoomSpeed = 2f; // velocidad de transicion suave del zoom
+    private Coroutine zoomCoroutine; // Guarda la rutina de zoom activa para evitar que se encimen
     private CinemachineConfiner2D confiner;
+    private PolygonCollider2D levelConfiner; // guarda el confiner inicial del nivel para restaurarlo al terminar la pelea
     private LevelConfig currentConfig;
     private GameObject currentLevelInstance;
 
@@ -119,13 +124,16 @@ public class LevelManager : MonoBehaviour
         var cameraConfiner = cameraConfinerObject.GetComponent<PolygonCollider2D>();
         if (confiner != null && cameraConfiner != null)
         {
+            levelConfiner = cameraConfiner; // Guarda el confiner principal del nivel para poder volver a el
             confiner.BoundingShape2D = cameraConfiner;
             confiner.InvalidateBoundingShapeCache();
-        } 
+        }
         else
         {
             Debug.LogWarning("No se pudo encontrar el confiner");
         }
+
+        SetCameraZoom(defaultCameraSize);
 
         Debug.Log("Nivel cargado: " + currentConfig.levelName);
     }
@@ -142,5 +150,44 @@ public class LevelManager : MonoBehaviour
         if (UIManager.Instance.VictoryPanel != null) UIManager.Instance.VictoryPanel.SetActive(false);
         Checkpoint.hasCheckpoint = false;
         LoadLevel(currentConfig.nextLevel);
+    }
+
+    public void SetCameraConfiner(PolygonCollider2D newConfiner)
+    {
+        if (confiner == null || newConfiner == null) return;
+        confiner.BoundingShape2D = newConfiner;
+        confiner.InvalidateBoundingShapeCache();
+    }
+
+    public void ResetCameraToDefault() // Restaura el confiner original del nivel y el tamaño normal de camara
+    {
+        if (levelConfiner != null)
+            SetCameraConfiner(levelConfiner);
+
+        SetCameraZoom(defaultCameraSize);
+    }
+
+    public void SetCameraZoom(float targetSize)
+    {
+        if (cinemachineCamera == null) return;
+        if (zoomCoroutine != null) StopCoroutine(zoomCoroutine);
+        zoomCoroutine = StartCoroutine(SmoothZoomRoutine(targetSize));
+    }
+
+    private IEnumerator SmoothZoomRoutine(float targetSize)
+    {
+        float startSize = cinemachineCamera.Lens.OrthographicSize;
+        float elapsed = 0f;
+
+        while (elapsed < 1f)
+        {
+            elapsed += Time.deltaTime * zoomSpeed;
+            cinemachineCamera.Lens.OrthographicSize = Mathf.Lerp(startSize, targetSize, elapsed);
+            if (confiner != null) confiner.InvalidateBoundingShapeCache();
+            yield return null;
+        }
+
+        cinemachineCamera.Lens.OrthographicSize = targetSize;
+        if (confiner != null) confiner.InvalidateBoundingShapeCache();
     }
 }

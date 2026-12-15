@@ -362,6 +362,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e90199de4a7f4e14ea53be5840ae7c97, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BossEnemy
+  maxHealth: 200
   waypoints:
   - {fileID: 1622237241727408743}
   - {fileID: 221671999047908069}
@@ -372,12 +373,24 @@ MonoBehaviour:
   returnSpeed: 5
   arrivalRadius: 0.15
   stopChaseDistance: 0.5
+  hurtReturnSpeed: 6
   waitTime: 2
   detectionRadius: 10
   loseRadius: 12
   playerLayer:
     serializedVersion: 2
     m_Bits: 64
+  roomDetectionRadius: 12
+  bossConfiner: {fileID: 0}
+  basicAttackDamage: 10
+  basicAttackRange: 5
+  basicAttackCooldown: 3
+  heavyAttackDamage: 30
+  heavyAttackCooldown: 10
+  heavyAttackAirTime: 2
+  heavyAttackHitRadius: 3
+  panicDuration: 10
+  panicTouchDamage: 10
   damageAmount: 10
   detectionDistance: 0.5
   wallLayer:

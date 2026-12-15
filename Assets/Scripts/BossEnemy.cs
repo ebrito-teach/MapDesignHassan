@@ -13,7 +13,7 @@ public class BossEnemy : MonoBehaviour
     private bool hasPanicked = false;
 
     [Header("Route")]
-    public Transform [] waypoints;
+    public Transform[] waypoints;
     private int currentIndex = 0;
 
     [Header("Movement")]
@@ -21,7 +21,7 @@ public class BossEnemy : MonoBehaviour
     public float chaseSpeed = 4.5f;
     public float returnSpeed = 2.5f;
     public float arrivalRadius = 0.15f;
-    public float stopChaseDistance = 0.5f;
+    public float stopChaseDistance = 2.2f;
     public float hurtReturnSpeed = 6f;
     private float activeReturnSpeed;
 
@@ -33,7 +33,8 @@ public class BossEnemy : MonoBehaviour
     public float detectionRadius = 6f;
     public float loseRadius = 10f;
     public LayerMask playerLayer;
-    public float roomDetectionRadius = 12f; // Al iniciar batalla, cambiar camara al confiner del jefe
+    public float roomDetectionRadius = 12f;
+    public PolygonCollider2D bossConfiner;
 
     [Header("Basic Attack")]
     public int basicAttackDamage = 10;
@@ -67,7 +68,6 @@ public class BossEnemy : MonoBehaviour
     private SpriteRenderer sr;
     private Animator animator;
 
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
         rb = GetComponent<Rigidbody2D>();
@@ -103,12 +103,11 @@ public class BossEnemy : MonoBehaviour
 
     void CheckForPlayer()
     {
-        if 
-        (
+        if (
             currentState == State.Chase || currentState == State.Idle || currentState == State.Attack ||
             currentState == State.HeavyAttack || currentState == State.Panic || currentState == State.Death
         ) return;
-        
+
         Collider2D hit = Physics2D.OverlapCircle(transform.position, detectionRadius, playerLayer);
         if (hit != null)
         {
@@ -124,6 +123,12 @@ public class BossEnemy : MonoBehaviour
         Collider2D hit = Physics2D.OverlapCircle(transform.position, roomDetectionRadius, playerLayer);
         if (hit != null)
         {
+            if (LevelManager.Instance != null)
+            {
+                if (bossConfiner != null) LevelManager.Instance.SetCameraConfiner(bossConfiner);
+                LevelManager.Instance.SetCameraZoom(LevelManager.Instance.bossCameraSize);
+            }
+
             currentState = State.Patrol;
         }
     }
@@ -236,6 +241,9 @@ public class BossEnemy : MonoBehaviour
         rb.linearVelocity = Vector2.zero;
         basicAttackTimer = basicAttackCooldown;
 
+        if (playerTarget != null)
+            sr.flipX = playerTarget.position.x > transform.position.x;
+
         animator.SetTrigger("Attack");
 
         yield return new WaitForSeconds(0.4f);
@@ -260,20 +268,32 @@ public class BossEnemy : MonoBehaviour
 
         animator.SetTrigger("HeavyAttack");
 
-        Vector2 targetPos = playerTarget != null ? (Vector2)playerTarget.position : (Vector2)transform.position;
+        Collider2D bossCol = GetComponent<Collider2D>();
+        if (bossCol != null) bossCol.enabled = false;
 
-        yield return new WaitForSeconds(heavyAttackAirTime);
+        Vector2 startPos = transform.position;
+        Vector2 targetPos = playerTarget != null ? (Vector2)playerTarget.position : startPos;
+
+        float elapsed = 0f;
+        while (elapsed < heavyAttackAirTime)
+        {
+            elapsed += Time.deltaTime;
+            float t = elapsed / heavyAttackAirTime;
+            transform.position = Vector2.Lerp(startPos, targetPos, t);
+            yield return null;
+        }
 
         transform.position = targetPos;
-
         animator.SetTrigger("HeavyLand");
 
         yield return new WaitForSeconds(0.2f);
 
+        if (bossCol != null) bossCol.enabled = true;
+
         Collider2D hit = Physics2D.OverlapCircle(transform.position, heavyAttackHitRadius, playerLayer);
         if (hit != null)
         {
-            var dmg = playerTarget.GetComponent<HealthSystem>();
+            var dmg = hit.GetComponent<HealthSystem>();
             if (dmg != null) dmg.TakeDamage(heavyAttackDamage);
         }
 
@@ -319,11 +339,19 @@ public class BossEnemy : MonoBehaviour
         rb.linearVelocity = Vector2.zero;
 
         animator.SetTrigger("Death");
-        
+
         Collider2D col = GetComponent<Collider2D>();
         if (col != null) col.enabled = false;
 
+        RestoreCameraAfterBossDeath(); // devuelve la camara y el confiner al estado normal cuando muere el jefe
+
         // Aquí se puede llamar el método de abrir la puerta
+    }
+
+    void RestoreCameraAfterBossDeath() // Llama a LevelManager para regresar al encuadre normal del nivel
+    {
+        if (LevelManager.Instance != null)
+            LevelManager.Instance.ResetCameraToDefault();
     }
 
     void UpdateAnimations()
@@ -338,22 +366,22 @@ public class BossEnemy : MonoBehaviour
             animator.SetFloat("MoveY", dir.y);
         }
     }
-    
+
     void MoveTowards(Vector2 target, float speed)
     {
         Vector2 dir = (target - (Vector2)transform.position).normalized;
         rb.linearVelocity = dir * speed;
 
-        if (dir.x > 0.01f) sr.flipX = false;
-        if (dir.x < -0.01f) sr.flipX = true;
+        if (dir.x > 0.01f) sr.flipX = true;
+        if (dir.x < -0.01f) sr.flipX = false;
     }
 
-    void OnCollisionStay2D(Collision2D other)
+    void OnTriggerStay2D(Collider2D other)
     {
-        if (currentState == State.Death) return; 
-        if (!other.gameObject.CompareTag("Player")) return;
+        if (currentState == State.Death) return;
+        if (!other.CompareTag("Player")) return;
 
-        var dmg = other.gameObject.GetComponent<HealthSystem>();
+        var dmg = other.GetComponent<HealthSystem>();
         if (dmg != null)
         {
             int dmgToDeal = (currentState == State.Panic) ? panicTouchDamage : damageAmount;
@@ -363,7 +391,7 @@ public class BossEnemy : MonoBehaviour
 
     bool IsWallNear()
     {
-        Vector2 facingDirection = sr.flipX ? Vector2.left : Vector2.right;
+        Vector2 facingDirection = sr.flipX ? Vector2.right : Vector2.left;
         RaycastHit2D hit = Physics2D.Raycast(transform.position, facingDirection, detectionDistance, wallLayer);
 
         Debug.DrawRay(transform.position, facingDirection * detectionDistance, hit.collider != null ? Color.green : Color.red);
@@ -379,10 +407,10 @@ public class BossEnemy : MonoBehaviour
         Gizmos.color = Color.blue;
         Gizmos.DrawWireSphere(transform.position, loseRadius);
 
-        Gizmos.color = Color.yellow; 
+        Gizmos.color = Color.yellow;
         Gizmos.DrawWireSphere(transform.position, roomDetectionRadius);
 
-        Gizmos.color = Color.magenta; 
+        Gizmos.color = Color.magenta;
         Gizmos.DrawWireSphere(transform.position, basicAttackRange);
     }
 }
