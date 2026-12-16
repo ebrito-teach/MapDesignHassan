@@ -3247,6 +3247,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LevelManager
   startingLevel: {fileID: 11400000, guid: fd7feaa9e21e93b4c8719dc9e5c59623, type: 2}
   cinemachineCamera: {fileID: 1949871439}
+  defaultCameraSize: 6
+  bossCameraSize: 9
+  zoomSpeed: 2
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
